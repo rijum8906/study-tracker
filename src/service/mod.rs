@@ -6,15 +6,19 @@ mod stop;
 
 pub use error::*;
 
-use crate::dbus::DBusService;
+use crate::{db::DB, dbus::DBusService};
 
 pub struct Service {
     dbus_service: DBusService,
+    db: Option<DB>,
 }
 
 impl Service {
     pub fn new() -> Self {
         let dbus_service = DBusService::new();
-        Self { dbus_service }
+        Self {
+            dbus_service,
+            db: None,
+        }
     }
 }

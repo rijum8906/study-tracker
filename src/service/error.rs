@@ -1,4 +1,4 @@
-use crate::dbus::DBusError;
+use crate::{db::DBError, dbus::DBusError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServiceError {
@@ -7,4 +7,7 @@ pub enum ServiceError {
 
     #[error(transparent)]
     Dbus(#[from] DBusError),
+
+    #[error(transparent)]
+    DB(#[from] DBError),
 }

@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use crate::domain::Status;
 
 #[derive(Debug)]
-pub enum StoreError {
+pub enum DBError {
     Sql(rusqlite::Error),
     NotFound(i64),
     InvalidState {
@@ -17,12 +17,12 @@ pub enum StoreError {
     },
     Conflict(String),
 }
-impl std::fmt::Display for StoreError {
+impl std::fmt::Display for DBError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            StoreError::Sql(e) => write!(f, "sql: {e}"),
-            StoreError::NotFound(id) => write!(f, "session {id} not found"),
-            StoreError::InvalidState {
+            DBError::Sql(e) => write!(f, "sql: {e}"),
+            DBError::NotFound(id) => write!(f, "session {id} not found"),
+            DBError::InvalidState {
                 id,
                 current,
                 action,
@@ -31,17 +31,17 @@ impl std::fmt::Display for StoreError {
                 "cannot {action} session {id} in state {}",
                 current.as_str()
             ),
-            StoreError::Conflict(m) => write!(f, "{m}"),
+            DBError::Conflict(m) => write!(f, "{m}"),
         }
     }
 }
-impl std::error::Error for StoreError {}
-impl From<rusqlite::Error> for StoreError {
+impl std::error::Error for DBError {}
+impl From<rusqlite::Error> for DBError {
     fn from(e: rusqlite::Error) -> Self {
-        StoreError::Sql(e)
+        DBError::Sql(e)
     }
 }
-pub type Result<T> = std::result::Result<T, StoreError>;
+pub type Result<T> = std::result::Result<T, DBError>;
 
 pub struct DB {
     conn: Connection,

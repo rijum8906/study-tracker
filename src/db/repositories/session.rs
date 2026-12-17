@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
-    db::{Result, StoreError},
+    db::{DBError, Result},
     domain::{Session, Status},
 };
 
@@ -46,10 +46,10 @@ pub fn insert(
     let name = name.as_ref().trim();
     let subject = subject.as_ref().trim();
     if name.is_empty() {
-        return Err(StoreError::Conflict("name is empty".into()));
+        return Err(DBError::Conflict("name is empty".into()));
     }
     if subject.is_empty() {
-        return Err(StoreError::Conflict("subject is empty".into()));
+        return Err(DBError::Conflict("subject is empty".into()));
     }
     let topic = topic
         .as_ref()
@@ -194,9 +194,9 @@ fn require_transition(
     allowed: &[Status],
     action: &'static str,
 ) -> Result<Session> {
-    let s = find_by_id(conn, id)?.ok_or(StoreError::NotFound(id))?;
+    let s = find_by_id(conn, id)?.ok_or(DBError::NotFound(id))?;
     if !allowed.contains(&s.status) {
-        return Err(StoreError::InvalidState {
+        return Err(DBError::InvalidState {
             id,
             current: s.status,
             action,
@@ -209,7 +209,7 @@ fn require_transition(
 pub fn start_session(conn: &Connection, id: i64, now: DateTime<Utc>) -> Result<()> {
     let _ = require_transition(conn, id, &[Status::Created], "start")?;
     if find_running(conn)?.is_some() {
-        return Err(StoreError::Conflict(
+        return Err(DBError::Conflict(
             "another session is already running".into(),
         ));
     }
@@ -247,7 +247,7 @@ pub fn pause_session(conn: &Connection, id: i64, now: DateTime<Utc>) -> Result<(
 pub fn resume_session(conn: &Connection, id: i64, now: DateTime<Utc>) -> Result<()> {
     let _ = require_transition(conn, id, &[Status::Paused], "resume")?;
     if find_running(conn)?.is_some() {
-        return Err(StoreError::Conflict(
+        return Err(DBError::Conflict(
             "another session is already running".into(),
         ));
     }
@@ -289,7 +289,7 @@ pub fn update_status(
     new_status: Status,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    let cur = find_by_id(conn, id)?.ok_or(StoreError::NotFound(id))?;
+    let cur = find_by_id(conn, id)?.ok_or(DBError::NotFound(id))?;
     if cur.status == new_status {
         return Ok(());
     }
@@ -352,9 +352,9 @@ pub fn update_status(
 /// Delete a session. Segments cascade via FK. Refuses to delete a running one
 /// unless `force` is true (so an accidental call can't silently drop active work).
 pub fn delete(conn: &Connection, id: i64, force: bool) -> Result<()> {
-    let cur = find_by_id(conn, id)?.ok_or(StoreError::NotFound(id))?;
+    let cur = find_by_id(conn, id)?.ok_or(DBError::NotFound(id))?;
     if !force && cur.status == Status::Running {
-        return Err(StoreError::InvalidState {
+        return Err(DBError::InvalidState {
             id,
             current: cur.status,
             action: "delete running session",
