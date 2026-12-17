@@ -486,11 +486,30 @@ async fn events(
 
 // ---------- router ----------
 
+fn web_dir() -> std::path::PathBuf {
+    let candidates = [
+        std::env::var_os("STUDY_TRACKER_WEB_DIR").map(std::path::PathBuf::from),
+        Some(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("web")
+                .join("dist"),
+        ),
+        Some(std::path::PathBuf::from("/usr/local/share/StudyTrackerd/web")),
+    ];
+
+    for dir in candidates.into_iter().flatten() {
+        if dir.join("index.html").is_file() {
+            return dir;
+        }
+    }
+
+    std::path::PathBuf::from("/usr/local/share/StudyTrackerd/web")
+}
+
 pub fn router(state: AppState) -> Router {
-    let web_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("web")
-        .join("dist");
+    let web_dir = web_dir();
+    tracing::info!("Serving web frontend from {}", web_dir.display());
     let index_file = ServeFile::new(web_dir.join("index.html"));
 
     Router::new()
