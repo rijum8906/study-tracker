@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-chrono = "0.4.46"
-zbus = "6.6.0"
+chrono = { version = "0.4.46", features = ["serde"] }
+zbus = { version = "6.6.0", features = ["serde_bytes"] }
 thiserror = "2.0.21"
+serde = "1.0.230"

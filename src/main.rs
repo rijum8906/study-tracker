@@ -1,3 +1,4 @@
+mod dbus;
 mod domain;
 
 fn main() {

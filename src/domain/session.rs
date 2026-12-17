@@ -1,7 +1,9 @@
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 use crate::domain::SessionError;
 
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Session {
     pub id: i64,
     pub subject: String,
