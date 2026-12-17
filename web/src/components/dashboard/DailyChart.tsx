@@ -1,35 +1,50 @@
-import { formatDateLabel, formatMinutes } from "../utils.js";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatDateLabel, formatMinutes } from "@/lib/format";
+import type { DailyStat } from "@/types/api";
 
-export default function DailyChart({ data, days = 30, subject = "" }) {
+interface DailyChartProps {
+  data: DailyStat[];
+  days?: number;
+  subject?: string;
+}
+
+export default function DailyChart({ data, days = 30, subject = "" }: DailyChartProps) {
   const scope = subject ? ` · ${subject}` : "";
-  return (
-    <article className="card chart-card">
-      <div className="card-header">
-        <div>
-          <h2>Daily focus</h2>
-          <p>
-            Focused minutes per day, last {days} days{scope}
-          </p>
-        </div>
-        <span className="legend">
-          <span className="legend-dot" />
-          Minutes
-        </span>
-      </div>
+  const totalSeconds = data.reduce((sum, d) => sum + d.focused_seconds, 0);
 
-      {!data.length ? (
-        <div className="empty-mini">
-          <strong>No data yet</strong>
-          Start a session to see your daily focus.
+  return (
+    <Card className="gap-4 py-5 shadow-sm shadow-foreground/5">
+      <CardHeader className="px-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <CardTitle className="text-base font-bold">Daily focus</CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Focused minutes per day, last {days} days{scope}
+            </p>
+          </div>
+          {data.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-muted-foreground">
+              <span className="size-2 rounded-full bg-gradient-to-br from-primary to-violet-500" />
+              {formatMinutes(totalSeconds)} total
+            </span>
+          )}
         </div>
-      ) : (
-        <DailyChartSvg data={data} />
-      )}
-    </article>
+      </CardHeader>
+      <CardContent className="px-5">
+        {!data.length ? (
+          <div className="flex min-h-[250px] flex-col items-center justify-center text-center text-sm text-muted-foreground">
+            <strong className="mb-1 text-foreground">No data yet</strong>
+            Start a session to see your daily focus.
+          </div>
+        ) : (
+          <DailyChartSvg data={data} />
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
-function DailyChartSvg({ data }) {
+function DailyChartSvg({ data }: { data: DailyStat[] }) {
   const W = 720;
   const H = 260;
   const padL = 46;
@@ -44,7 +59,7 @@ function DailyChartSvg({ data }) {
   const step = rawMaxMin <= 30 ? 10 : rawMaxMin <= 90 ? 20 : rawMaxMin <= 240 ? 60 : 120;
   const maxMinutes = Math.max(step, Math.ceil(rawMaxMin / step) * step);
 
-  const yOf = (minutes) => padT + innerH - (minutes / maxMinutes) * innerH;
+  const yOf = (minutes: number): number => padT + innerH - (minutes / maxMinutes) * innerH;
   const ticks = 4;
   const n = data.length;
   const slot = innerW / n;
@@ -75,12 +90,13 @@ function DailyChartSvg({ data }) {
     return (
       <rect
         key={d.date}
-        className={`chart-bar${isZero ? " zero" : ""}`}
         x={x}
         y={isZero ? padT + innerH - 2 : y}
         width={barW}
         height={isZero ? 2 : Math.max(2, h)}
         rx={Math.min(5, barW / 2)}
+        fill={isZero ? "var(--border)" : "url(#barGradient)"}
+        className="transition-opacity hover:opacity-80"
       >
         <title>{tip}</title>
       </rect>
@@ -98,12 +114,17 @@ function DailyChartSvg({ data }) {
   });
 
   return (
-    <div className="chart-wrap">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Daily focused minutes bar chart">
+    <div className="w-full min-h-[250px]">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="block h-auto w-full overflow-visible"
+        role="img"
+        aria-label="Daily focused minutes bar chart"
+      >
         <defs>
           <linearGradient id="barGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#7c6bf2" />
-            <stop offset="100%" stopColor="#4f4fd0" />
+            <stop offset="0%" stopColor="var(--chart-1)" />
+            <stop offset="100%" stopColor="var(--chart-1)" stopOpacity="0.65" />
           </linearGradient>
         </defs>
         {grid}
@@ -111,7 +132,7 @@ function DailyChartSvg({ data }) {
         {labels}
         {maxSeconds === 0 && (
           <text
-            className="chart-empty-text"
+            className="chart-axis-text"
             x={padL + innerW / 2}
             y={padT + innerH / 2 - 8}
             textAnchor="middle"
