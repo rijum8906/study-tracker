@@ -4,7 +4,7 @@ use axum::{
     extract::State,
     response::sse::{Event, KeepAlive, Sse},
 };
-use futures_util::{stream::Stream, StreamExt};
+use futures_util::{stream::unfold, Stream, StreamExt};
 use serde::Serialize;
 use tokio_stream::wrappers::BroadcastStream;
 
@@ -46,16 +46,42 @@ impl StateEvent {
 }
 
 /// Stream session change events to the client.
+/// The stream ends when the server shuts down, so the connection closes.
 pub(super) async fn events(
     State(state): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let rx = state.events.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(|msg| async move {
-        let event = msg.ok()?;
-        let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
-        Some(Ok::<_, Infallible>(
-            Event::default().event(event.event).data(data),
-        ))
-    });
+    let rx = BroadcastStream::new(state.events.subscribe());
+    let shutdown = state.shutdown_signal();
+
+    let stream = unfold(
+        (rx, shutdown),
+        |(mut rx, mut shutdown)| async move {
+            loop {
+                if *shutdown.borrow() {
+                    return None;
+                }
+                tokio::select! {
+                    biased;
+                    changed = shutdown.changed() => {
+                        if changed.is_err() || *shutdown.borrow() {
+                            return None;
+                        }
+                    }
+                    msg = rx.next() => match msg {
+                        Some(Ok(event)) => {
+                            let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
+                            let item = Ok::<_, Infallible>(
+                                Event::default().event(event.event).data(data),
+                            );
+                            return Some((item, (rx, shutdown)));
+                        }
+                        Some(Err(_)) => continue,
+                        None => return None,
+                    },
+                }
+            }
+        },
+    );
+
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
