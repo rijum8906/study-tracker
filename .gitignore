@@ -1,4 +1,5 @@
 target
 .freebuff
+dist/
 
 web/node_modules
