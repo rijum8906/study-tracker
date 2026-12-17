@@ -672,6 +672,47 @@ td.align-right, th.align-right { text-align: right; }
 .subject-edit-input:focus { outline: none; }
 .subject-edit-input:disabled { opacity: 0.6; }
 
+/* ---------- filter bars ---------- */
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.table-card .filter-bar {
+  margin-top: -4px;
+  margin-bottom: 14px;
+}
+
+.filter-search {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 340px;
+  font: inherit;
+  font-size: 13px;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #fafbff;
+  color: var(--ink);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.filter-search:focus {
+  outline: none;
+  border-color: #9b9cf0;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(91, 91, 214, 0.14);
+}
+
+@media (max-width: 720px) {
+  .filter-bar { width: 100%; }
+  .filter-search { max-width: none; flex-basis: 100%; }
+}
+
 /* ---------- toast ---------- */
 
 .toast {

@@ -1,6 +1,6 @@
 import { formatDuration } from "../utils.js";
 
-export default function SubjectChart({ data }) {
+export default function SubjectChart({ data, days = 30 }) {
   const total = data.reduce((sum, s) => sum + s.focused_seconds, 0) || 1;
 
   return (
@@ -8,7 +8,7 @@ export default function SubjectChart({ data }) {
       <div className="card-header">
         <div>
           <h2>By subject</h2>
-          <p>Where your focus went, last 30 days</p>
+          <p>Where your focus went, last {days} days</p>
         </div>
       </div>
 

@@ -1,18 +1,22 @@
 import { formatDuration } from "../utils.js";
 
-export default function StatsCards({ daily, sessions }) {
-  const today = new Date().toISOString().slice(0, 10);
-  const todayEntry = daily.find((d) => d.date === today);
-  const todaySeconds = todayEntry ? todayEntry.focused_seconds : 0;
-  const totalSeconds = daily.reduce((sum, d) => sum + d.focused_seconds, 0);
-  const activeCount = sessions.filter(
-    (s) => s.status === "running" || s.status === "paused"
-  ).length;
+export default function StatsCards({ summary }) {
+  const s = summary || {
+    days: 30,
+    total_focused_seconds: 0,
+    today_focused_seconds: 0,
+    average_per_day_seconds: 0,
+    session_count: 0,
+    active_session_count: 0,
+    subject_count: 0,
+    best_day: null,
+  };
+  const periodLabel = `Last ${s.days} days`;
 
   const cards = [
     {
       label: "Today",
-      value: formatDuration(todaySeconds),
+      value: formatDuration(s.today_focused_seconds),
       note: "Focused time today (UTC)",
       tint: "tint-indigo",
       icon: (
@@ -23,9 +27,9 @@ export default function StatsCards({ daily, sessions }) {
       ),
     },
     {
-      label: "Last 30 days",
-      value: formatDuration(totalSeconds),
-      note: "Total focused time",
+      label: periodLabel,
+      value: formatDuration(s.total_focused_seconds),
+      note: `Average ${formatDuration(s.average_per_day_seconds)} per day`,
       tint: "tint-violet",
       icon: (
         <>
@@ -37,8 +41,8 @@ export default function StatsCards({ daily, sessions }) {
     },
     {
       label: "Sessions",
-      value: String(sessions.length),
-      note: "Total tracked sessions",
+      value: String(s.session_count),
+      note: `${s.subject_count} ${s.subject_count === 1 ? "subject" : "subjects"} studied`,
       tint: "tint-teal",
       icon: (
         <>
@@ -49,7 +53,7 @@ export default function StatsCards({ daily, sessions }) {
     },
     {
       label: "Active",
-      value: String(activeCount),
+      value: String(s.active_session_count),
       note: "Running or paused",
       tint: "tint-amber",
       icon: <path d="M13 3L4 14h6l-1 7 9-11h-6l1-7z" />,

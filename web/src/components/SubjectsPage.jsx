@@ -1,29 +1,19 @@
 import { useState } from "react";
 import { formatDateTime, formatDuration } from "../utils.js";
 
-export default function SubjectsPage({
-  subjects,
-  sessions,
-  subjectStats,
-  onCreate,
-  onUpdate,
-  onDelete,
-}) {
+export default function SubjectsPage({ subjects, onCreate, onUpdate, onDelete }) {
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [busyId, setBusyId] = useState(null);
 
-  const focusBySubject = new Map(
-    (subjectStats || []).map((s) => [s.subject.toLowerCase(), s.focused_seconds])
-  );
-  const sessionCount = new Map();
-  for (const s of sessions || []) {
-    const key = s.subject.toLowerCase();
-    sessionCount.set(key, (sessionCount.get(key) || 0) + 1);
-  }
+  const query = search.trim().toLowerCase();
+  const visible = query
+    ? subjects.filter((s) => s.name.toLowerCase().includes(query))
+    : subjects;
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -112,9 +102,25 @@ export default function SubjectsPage({
           <div>
             <h2>Subjects</h2>
             <p>
-              {subjects.length} {subjects.length === 1 ? "subject" : "subjects"}
+              {visible.length}
+              {query ? ` of ${subjects.length}` : ""}{" "}
+              {subjects.length === 1 ? "subject" : "subjects"}
             </p>
           </div>
+          {subjects.length > 0 && (
+            <div className="table-tools">
+              <input
+                className="filter-search"
+                type="search"
+                placeholder="Search subjects"
+                aria-label="Search subjects"
+                maxLength={80}
+                autoComplete="off"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          )}
         </div>
 
         {subjects.length === 0 ? (
@@ -137,6 +143,11 @@ export default function SubjectsPage({
             <h3>No subjects yet</h3>
             <p>Add your first subject above.</p>
           </div>
+        ) : visible.length === 0 ? (
+          <div className="empty">
+            <h3>No subjects match "{search.trim()}"</h3>
+            <p>Try a different name.</p>
+          </div>
         ) : (
           <div className="table-wrap">
             <table className="subjects-table">
@@ -150,9 +161,8 @@ export default function SubjectsPage({
                 </tr>
               </thead>
               <tbody>
-                {subjects.map((s) => {
-                  const key = s.name.toLowerCase();
-                  const count = sessionCount.get(key) || 0;
+                {visible.map((s) => {
+                  const count = s.session_count || 0;
                   const editing = editingId === s.id;
                   return (
                     <tr key={s.id}>
@@ -185,7 +195,7 @@ export default function SubjectsPage({
                       <td className="time-cell">{formatDateTime(s.created_at)}</td>
                       <td className="focus-cell">{count}</td>
                       <td className="focus-cell">
-                        {formatDuration(focusBySubject.get(key) || 0)}
+                        {formatDuration(s.focused_seconds || 0)}
                       </td>
                       <td className="align-right">
                         {editing ? (

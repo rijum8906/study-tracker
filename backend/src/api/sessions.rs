@@ -15,6 +15,7 @@ use crate::{
     },
     domain::Status,
 };
+use crate::db::repositories::session::{ListParams, SortOrder};
 
 use super::{
     dto::{
@@ -91,11 +92,33 @@ pub(super) async fn list_sessions(
     };
     let since = parse_rfc3339("since", q.since)?;
     let before = parse_rfc3339("before", q.before)?;
+    let subject = q
+        .subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let search = q.q.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let sort = match q.sort.as_deref() {
+        None | Some("") => SortOrder::Newest,
+        Some(other) => SortOrder::parse(other)
+            .ok_or_else(|| ApiError::bad_request(format!("invalid sort: {other}")))?,
+    };
     let limit = q.limit.unwrap_or(50);
+    let offset = q.offset.unwrap_or(0);
+    let params = ListParams {
+        status,
+        since,
+        before,
+        subject,
+        q: search,
+        sort: Some(sort),
+        limit,
+        offset,
+    };
 
     let sessions = {
         let db = state.db.lock().await;
-        session_repo::list(db.conn(), status, since, before, limit)?
+        session_repo::list(db.conn(), &params)?
     };
     Ok(Json(sessions.into_iter().map(SessionDto::from).collect()))
 }

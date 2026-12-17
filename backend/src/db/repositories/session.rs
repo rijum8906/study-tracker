@@ -96,33 +96,108 @@ pub fn find_active(conn: &Connection) -> Result<Option<Session>> {
         .optional()?)
 }
 
-/// List sessions with optional status and time-range filters.
-/// `since` is inclusive, `before` is exclusive; both compare against
-/// `COALESCE(started_at, created_at)`.
-pub fn list(
-    conn: &Connection,
-    status: Option<Status>,
-    since: Option<DateTime<Utc>>,
-    before: Option<DateTime<Utc>>,
-    limit: u32,
-) -> Result<Vec<Session>> {
-    let limit = limit.clamp(1, 1000) as i64;
-    let status_s = status.map(|s| s.as_str().to_string());
-    let since_s = since.map(|d| d.to_rfc3339());
-    let before_s = before.map(|d| d.to_rfc3339());
+/// Sort order for session lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortOrder {
+    Newest,
+    Oldest,
+    Name,
+}
+
+impl SortOrder {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "newest" => SortOrder::Newest,
+            "oldest" => SortOrder::Oldest,
+            "name" => SortOrder::Name,
+            _ => return None,
+        })
+    }
+}
+
+/// Filters and paging for `list`.
+#[derive(Debug, Default)]
+pub struct ListParams<'a> {
+    pub status: Option<Status>,
+    pub since: Option<DateTime<Utc>>,
+    pub before: Option<DateTime<Utc>>,
+    pub subject: Option<&'a str>,
+    /// Search text in session name, topic, and subject name.
+    pub q: Option<&'a str>,
+    pub sort: Option<SortOrder>,
+    pub limit: u32,
+    pub offset: u32,
+}
+
+fn like_pattern(q: &str) -> String {
+    let mut out = String::with_capacity(q.len() + 2);
+    out.push('%');
+    for ch in q.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('%');
+    out
+}
+
+/// List sessions with optional status, subject, search, time-range, sort,
+/// and paging filters. `since` is inclusive, `before` is exclusive; both
+/// compare against `COALESCE(started_at, created_at)`.
+pub fn list(conn: &Connection, p: &ListParams) -> Result<Vec<Session>> {
+    let limit = p.limit.clamp(1, 1000) as i64;
+    let offset = p.offset as i64;
+    let status_s = p.status.map(|s| s.as_str().to_string());
+    let since_s = p.since.map(|d| d.to_rfc3339());
+    let before_s = p.before.map(|d| d.to_rfc3339());
+    let subject_s = p.subject.map(|s| s.to_string());
+    let q_s = p.q.map(like_pattern);
+    let order = match p.sort.unwrap_or(SortOrder::Newest) {
+        SortOrder::Newest => "COALESCE(s.started_at, s.created_at) DESC, s.id DESC",
+        SortOrder::Oldest => "COALESCE(s.started_at, s.created_at) ASC, s.id ASC",
+        SortOrder::Name => "s.name COLLATE NOCASE ASC, s.id DESC",
+    };
     let mut stmt = conn.prepare(&format!(
         "{SELECT_FROM}
          WHERE (?1 IS NULL OR s.status = ?1)
            AND (?2 IS NULL OR COALESCE(s.started_at, s.created_at) >= ?2)
            AND (?3 IS NULL OR COALESCE(s.started_at, s.created_at) < ?3)
-         ORDER BY COALESCE(s.started_at, s.created_at) DESC
-         LIMIT ?4"
+           AND (?4 IS NULL OR sub.name = ?4 COLLATE NOCASE)
+           AND (?5 IS NULL
+                OR s.name LIKE ?5 ESCAPE '\\'
+                OR COALESCE(s.topic, '') LIKE ?5 ESCAPE '\\'
+                OR sub.name LIKE ?5 ESCAPE '\\')
+         ORDER BY {order}
+         LIMIT ?6 OFFSET ?7"
     ))?;
+
     let rows = stmt.query_map(
-        params![status_s, since_s, before_s, limit],
+        params![status_s, since_s, before_s, subject_s, q_s, limit, offset],
         row_to_session,
     )?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Count sessions that started (or were created) since `since`, optionally
+/// for one subject. Returns `(total, active)` where active means running or
+/// paused.
+pub fn counts_in_window(
+    conn: &Connection,
+    subject: Option<&str>,
+    since: DateTime<Utc>,
+) -> Result<(i64, i64)> {
+    let subject_s = subject.map(|s| s.to_string());
+    let row = conn.query_row(
+        "SELECT COUNT(*),
+                COALESCE(SUM(CASE WHEN s.status IN ('running','paused') THEN 1 ELSE 0 END), 0)
+         FROM sessions s JOIN subjects sub ON sub.id = s.subject_id
+         WHERE (?1 IS NULL OR sub.name = ?1 COLLATE NOCASE)
+           AND COALESCE(s.started_at, s.created_at) >= ?2",
+        params![subject_s, since.to_rfc3339()],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(row)
 }
 
 // ---------- state transitions ----------

@@ -1,12 +1,15 @@
 import { formatDateLabel, formatMinutes } from "../utils.js";
 
-export default function DailyChart({ data }) {
+export default function DailyChart({ data, days = 30, subject = "" }) {
+  const scope = subject ? ` · ${subject}` : "";
   return (
     <article className="card chart-card">
       <div className="card-header">
         <div>
           <h2>Daily focus</h2>
-          <p>Focused minutes per day, last 30 days</p>
+          <p>
+            Focused minutes per day, last {days} days{scope}
+          </p>
         </div>
         <span className="legend">
           <span className="legend-dot" />
@@ -113,7 +116,7 @@ function DailyChartSvg({ data }) {
             y={padT + innerH / 2 - 8}
             textAnchor="middle"
           >
-            No focus time in the last 30 days yet
+            No focus time in the selected range yet
           </text>
         )}
       </svg>

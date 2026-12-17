@@ -1,5 +1,23 @@
 import { formatDateTime, formatDuration } from "../utils.js";
 
+const DEFAULT_FILTERS = {
+  q: "",
+  status: "",
+  subject: "",
+  range: "all",
+  sort: "newest",
+};
+
+function hasActiveFilters(filters) {
+  return (
+    filters.q.trim() !== "" ||
+    filters.status !== "" ||
+    filters.subject !== "" ||
+    filters.range !== "all" ||
+    filters.sort !== "newest"
+  );
+}
+
 function PlayIcon() {
   return (
     <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
@@ -46,12 +64,21 @@ function TrashIcon() {
 export default function SessionsTable({
   sessions,
   details,
-  filter,
-  onFilterChange,
+  subjects = [],
+  filters = DEFAULT_FILTERS,
+  onFiltersChange,
   onAction,
   onNewSession,
 }) {
-  const filtered = filter ? sessions.filter((s) => s.status === filter) : sessions;
+  function update(key, value) {
+    onFiltersChange({ ...filters, [key]: value });
+  }
+
+  function clearFilters() {
+    onFiltersChange({ ...DEFAULT_FILTERS });
+  }
+
+  const active = hasActiveFilters(filters);
 
   return (
     <section className="card table-card" aria-label="Sessions">
@@ -59,20 +86,11 @@ export default function SessionsTable({
         <div>
           <h2>Study sessions</h2>
           <p>
-            {filtered.length} {filtered.length === 1 ? "session" : "sessions"}
+            {sessions.length} {sessions.length === 1 ? "session" : "sessions"}
+            {active ? " match your filters" : ""}
           </p>
         </div>
         <div className="table-tools">
-          <label className="select-wrap">
-            <span className="sr-only">Filter by status</span>
-            <select value={filter} onChange={(e) => onFilterChange(e.target.value)}>
-              <option value="">All statuses</option>
-              <option value="created">Created</option>
-              <option value="running">Running</option>
-              <option value="paused">Paused</option>
-              <option value="ended">Ended</option>
-            </select>
-          </label>
           <button className="btn primary" type="button" onClick={onNewSession}>
             <svg
               viewBox="0 0 24 24"
@@ -91,6 +109,63 @@ export default function SessionsTable({
         </div>
       </div>
 
+      <div className="filter-bar" role="group" aria-label="Session filters">
+        <input
+          className="filter-search"
+          type="search"
+          placeholder="Search name, topic, or subject"
+          aria-label="Search sessions"
+          maxLength={120}
+          autoComplete="off"
+          value={filters.q}
+          onChange={(e) => update("q", e.target.value)}
+        />
+        <label className="select-wrap">
+          <span className="sr-only">Filter by status</span>
+          <select value={filters.status} onChange={(e) => update("status", e.target.value)}>
+            <option value="">All statuses</option>
+            <option value="created">Created</option>
+            <option value="running">Running</option>
+            <option value="paused">Paused</option>
+            <option value="ended">Ended</option>
+          </select>
+        </label>
+        <label className="select-wrap">
+          <span className="sr-only">Filter by subject</span>
+          <select value={filters.subject} onChange={(e) => update("subject", e.target.value)}>
+            <option value="">All subjects</option>
+            {subjects.map((s) => (
+              <option key={s.id} value={s.name}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="select-wrap">
+          <span className="sr-only">Filter by date</span>
+          <select value={filters.range} onChange={(e) => update("range", e.target.value)}>
+            <option value="all">All time</option>
+            <option value="today">Today</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </label>
+        <label className="select-wrap">
+          <span className="sr-only">Sort sessions</span>
+          <select value={filters.sort} onChange={(e) => update("sort", e.target.value)}>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="name">Name A–Z</option>
+          </select>
+        </label>
+        {active && (
+          <button className="btn ghost" type="button" onClick={clearFilters}>
+            Clear filters
+          </button>
+        )}
+      </div>
+
       <div className="table-wrap">
         <table>
           <thead>
@@ -104,7 +179,7 @@ export default function SessionsTable({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((s) => {
+            {sessions.map((s) => {
               const detail = details.get(s.id);
               const focused = detail ? detail.focused_seconds : null;
               return (
@@ -177,7 +252,7 @@ export default function SessionsTable({
           </tbody>
         </table>
 
-        {filtered.length === 0 && (
+        {sessions.length === 0 && (
           <div className="empty">
             <div className="empty-icon" aria-hidden="true">
               <svg
@@ -194,8 +269,12 @@ export default function SessionsTable({
                 <path d="M8 3v4M16 3v4M3 10h18" />
               </svg>
             </div>
-            <h3>No sessions found</h3>
-            <p>Create a session to start tracking your focus.</p>
+            <h3>{active ? "No sessions match these filters" : "No sessions found"}</h3>
+            <p>
+              {active
+                ? "Try a different search, subject, or date range."
+                : "Create a session to start tracking your focus."}
+            </p>
           </div>
         )}
       </div>

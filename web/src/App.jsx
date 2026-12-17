@@ -4,6 +4,7 @@ import {
   createSubject,
   deleteSubject,
   loadDashboard,
+  loadSessions,
   SESSION_EVENTS,
   updateSubject,
 } from "./api.js";
@@ -21,6 +22,7 @@ const EMPTY_DATA = {
   currentDetail: null,
   daily: [],
   subjects: [],
+  summary: null,
   subjectOptions: [],
   details: new Map(),
 };
@@ -41,7 +43,14 @@ function normalizePath(pathname) {
 export default function App() {
   const [page, setPage] = useState(() => normalizePath(window.location.pathname));
   const [data, setData] = useState(EMPTY_DATA);
-  const [filter, setFilter] = useState("");
+  const [dashboardFilters, setDashboardFilters] = useState({ days: 30, subject: "" });
+  const [sessionFilters, setSessionFilters] = useState({
+    q: "",
+    status: "",
+    subject: "",
+    range: "all",
+    sort: "newest",
+  });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [live, setLive] = useState(true);
   const [now, setNow] = useState(Date.now());
@@ -50,6 +59,7 @@ export default function App() {
 
   const refreshTimer = useRef(null);
   const toastTimer = useRef(null);
+  const filtersRef = useRef({ dashboardFilters, sessionFilters });
 
   const showToast = useCallback((message, isError = false) => {
     setToast({ message, isError });
@@ -58,9 +68,13 @@ export default function App() {
   }, []);
 
   const refresh = useCallback(async () => {
+    const filters = filtersRef.current;
     try {
-      const payload = await loadDashboard();
-      setData(payload);
+      const [dash, sess] = await Promise.all([
+        loadDashboard(filters.dashboardFilters),
+        loadSessions(filters.sessionFilters),
+      ]);
+      setData({ ...dash, ...sess });
       setFetchedAt(Date.now());
     } catch (err) {
       console.error(err);
@@ -87,9 +101,12 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  // Reload when filters change (debounced for typing in the search box).
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    filtersRef.current = { dashboardFilters, sessionFilters };
+    const id = setTimeout(refresh, 200);
+    return () => clearTimeout(id);
+  }, [dashboardFilters, sessionFilters, refresh]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 250);
@@ -124,8 +141,11 @@ export default function App() {
     []
   );
 
-  async function handleAction(id, action) {
-    const session = data.sessions.find((s) => Number(s.id) === Number(id));
+  async function handleAction(id, action, knownSession) {
+    const session =
+      knownSession ||
+      data.sessions.find((s) => Number(s.id) === Number(id)) ||
+      (data.current && Number(data.current.id) === Number(id) ? data.current : null);
     if (!session) return;
 
     if (action === "delete") {
@@ -208,6 +228,8 @@ export default function App() {
     }
   }
 
+  const dashboardDays = Number(dashboardFilters.days);
+
   return (
     <>
       <div className="bg-glow" aria-hidden="true" />
@@ -264,11 +286,53 @@ export default function App() {
               onAction={handleAction}
             />
 
-            <StatsCards daily={data.daily} sessions={data.sessions} />
+            <div className="filter-bar" role="group" aria-label="Dashboard filters">
+              <label className="select-wrap">
+                <span className="sr-only">Time period</span>
+                <select
+                  value={dashboardFilters.days}
+                  onChange={(e) =>
+                    setDashboardFilters({ ...dashboardFilters, days: Number(e.target.value) })
+                  }
+                >
+                  <option value={7}>Last 7 days</option>
+                  <option value={30}>Last 30 days</option>
+                  <option value={90}>Last 90 days</option>
+                  <option value={365}>Last year</option>
+                </select>
+              </label>
+              <label className="select-wrap">
+                <span className="sr-only">Filter dashboard by subject</span>
+                <select
+                  value={dashboardFilters.subject}
+                  onChange={(e) =>
+                    setDashboardFilters({ ...dashboardFilters, subject: e.target.value })
+                  }
+                >
+                  <option value="">All subjects</option>
+                  {data.subjectOptions.map((s) => (
+                    <option key={s.id} value={s.name}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(dashboardFilters.days !== 30 || dashboardFilters.subject) && (
+                <button
+                  className="btn ghost"
+                  type="button"
+                  onClick={() => setDashboardFilters({ days: 30, subject: "" })}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
+            <StatsCards summary={data.summary} />
 
             <section className="charts-grid" aria-label="Charts">
-              <DailyChart data={data.daily} />
-              <SubjectChart data={data.subjects} />
+              <DailyChart data={data.daily} days={dashboardDays} subject={dashboardFilters.subject} />
+              <SubjectChart data={data.subjects} days={dashboardDays} />
             </section>
           </>
         )}
@@ -277,8 +341,9 @@ export default function App() {
           <SessionsTable
             sessions={data.sessions}
             details={data.details}
-            filter={filter}
-            onFilterChange={setFilter}
+            subjects={data.subjectOptions}
+            filters={sessionFilters}
+            onFiltersChange={setSessionFilters}
             onAction={handleAction}
             onNewSession={() => setDialogOpen(true)}
           />
@@ -287,8 +352,6 @@ export default function App() {
         {page === "/subjects" && (
           <SubjectsPage
             subjects={data.subjectOptions}
-            sessions={data.sessions}
-            subjectStats={data.subjects}
             onCreate={handleCreateSubject}
             onUpdate={handleUpdateSubject}
             onDelete={handleDeleteSubject}

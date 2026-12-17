@@ -86,26 +86,33 @@ pub struct FocusSlice {
     pub ended_at: Option<DateTime<Utc>>,
 }
 
-/// Segments that are still open or ended after `since`.
-/// Open segments are returned with `ended_at = None`; callers count them up to `now`.
+/// Segments that are still open or ended after `since`, optionally limited
+/// to one subject name. Open segments are returned with `ended_at = None`;
+/// callers count them up to `now`.
 pub fn focus_slices_since(
     conn: &Connection,
     since: DateTime<Utc>,
     now: DateTime<Utc>,
+    subject: Option<&str>,
 ) -> Result<Vec<FocusSlice>> {
+    let subject_s = subject.map(|s| s.to_string());
     let mut stmt = conn.prepare(
         "SELECT sub.name, seg.started_at, seg.ended_at
          FROM session_segments seg
          JOIN sessions s ON s.id = seg.session_id
          JOIN subjects sub ON sub.id = s.subject_id
-         WHERE COALESCE(seg.ended_at, ?1) > ?2",
+         WHERE COALESCE(seg.ended_at, ?1) > ?2
+           AND (?3 IS NULL OR sub.name = ?3 COLLATE NOCASE)",
     )?;
-    let rows = stmt.query_map(params![now.to_rfc3339(), since.to_rfc3339()], |r| {
-        Ok(FocusSlice {
-            subject: r.get(0)?,
-            started_at: parse_dt(&r.get::<_, String>(1)?),
-            ended_at: r.get::<_, Option<String>>(2)?.map(|s| parse_dt(&s)),
-        })
-    })?;
+    let rows = stmt.query_map(
+        params![now.to_rfc3339(), since.to_rfc3339(), subject_s],
+        |r| {
+            Ok(FocusSlice {
+                subject: r.get(0)?,
+                started_at: parse_dt(&r.get::<_, String>(1)?),
+                ended_at: r.get::<_, Option<String>>(2)?.map(|s| parse_dt(&s)),
+            })
+        },
+    )?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }

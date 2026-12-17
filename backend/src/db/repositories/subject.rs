@@ -59,11 +59,80 @@ pub fn create(
     )?)
 }
 
-pub fn list(conn: &Connection) -> Result<Vec<Subject>> {
-    let mut stmt =
-        conn.prepare("SELECT id, name, created_at FROM subjects ORDER BY name COLLATE NOCASE ASC")?;
-    let rows = stmt.query_map([], row_to_subject)?;
+/// Subject row plus counts used by list pages.
+pub struct SubjectSummary {
+    pub subject: Subject,
+    pub session_count: i64,
+    /// Focused seconds in the requested window.
+    pub focused_seconds: i64,
+}
+
+const SUMMARY_SELECT: &str = "SELECT sub.id, sub.name, sub.created_at,
+    (SELECT COUNT(*) FROM sessions s WHERE s.subject_id = sub.id),
+    (SELECT COALESCE(SUM(CAST(
+        (julianday(COALESCE(seg.ended_at, ?1)) - julianday(MAX(seg.started_at, ?2))) * 86400
+        AS INTEGER)), 0)
+     FROM session_segments seg JOIN sessions s ON s.id = seg.session_id
+     WHERE s.subject_id = sub.id AND COALESCE(seg.ended_at, ?1) > ?2)
+  FROM subjects sub";
+
+fn row_to_summary(r: &rusqlite::Row) -> rusqlite::Result<SubjectSummary> {
+    Ok(SubjectSummary {
+        subject: Subject {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            created_at: parse_dt(&r.get::<_, String>(2)?),
+        },
+        session_count: r.get(3)?,
+        focused_seconds: r.get(4)?,
+    })
+}
+
+fn like_pattern(q: &str) -> String {
+    let mut out = String::with_capacity(q.len() + 2);
+    out.push('%');
+    for ch in q.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('%');
+    out
+}
+
+/// List subjects with session count and focused seconds since `since`.
+/// `q` filters by name (case-insensitive substring).
+pub fn list_summaries(
+    conn: &Connection,
+    q: Option<&str>,
+    since: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<Vec<SubjectSummary>> {
+    let q_s = q.map(like_pattern);
+    let mut stmt = conn.prepare(&format!(
+        "{SUMMARY_SELECT}
+         WHERE (?3 IS NULL OR sub.name LIKE ?3 ESCAPE '\\')
+         ORDER BY sub.name COLLATE NOCASE ASC"
+    ))?;
+    let rows = stmt.query_map(params![now.to_rfc3339(), since.to_rfc3339(), q_s], row_to_summary)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// One subject with session count and focused seconds since `since`.
+pub fn find_summary(
+    conn: &Connection,
+    id: i64,
+    since: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<Option<SubjectSummary>> {
+    Ok(conn
+        .query_row(
+            &format!("{SUMMARY_SELECT} WHERE sub.id = ?3"),
+            params![now.to_rfc3339(), since.to_rfc3339(), id],
+            row_to_summary,
+        )
+        .optional()?)
 }
 
 pub fn find_by_id(conn: &Connection, id: i64) -> Result<Option<Subject>> {
