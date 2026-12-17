@@ -6,41 +6,25 @@ use rusqlite::Connection;
 
 use crate::domain::Status;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum DBError {
-    Sql(rusqlite::Error),
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+
+    #[error("session not found with id {0}")]
     NotFound(i64),
+
+    #[error("cannot {action} session {id}: current state is {current}")]
     InvalidState {
         id: i64,
         current: Status,
         action: &'static str,
     },
+
+    #[error("{0}")]
     Conflict(String),
 }
-impl std::fmt::Display for DBError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            DBError::Sql(e) => write!(f, "sql: {e}"),
-            DBError::NotFound(id) => write!(f, "session {id} not found"),
-            DBError::InvalidState {
-                id,
-                current,
-                action,
-            } => write!(
-                f,
-                "cannot {action} session {id} in state {}",
-                current.as_str()
-            ),
-            DBError::Conflict(m) => write!(f, "{m}"),
-        }
-    }
-}
-impl std::error::Error for DBError {}
-impl From<rusqlite::Error> for DBError {
-    fn from(e: rusqlite::Error) -> Self {
-        DBError::Sql(e)
-    }
-}
+
 pub type Result<T> = std::result::Result<T, DBError>;
 
 pub struct DB {
@@ -68,5 +52,9 @@ impl DB {
         self.conn.execute_batch(sql)?;
 
         Ok(())
+    }
+
+    pub fn disconnect(self) -> Result<()> {
+        self.conn.close().map_err(|(_, e)| DBError::from(e))
     }
 }
