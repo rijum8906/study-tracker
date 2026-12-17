@@ -6,7 +6,6 @@ use crate::service::{Service, ServiceError};
 
 mod api;
 mod db;
-mod dbus;
 mod domain;
 mod service;
 

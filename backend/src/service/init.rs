@@ -16,10 +16,7 @@ impl Service {
             .try_init();
         tracing::info!("logger initialized");
 
-        // 2. initialize dbus
-        self.dbus_service.init().await?;
-
-        // 3. connect to database and ensure schema exists
+        // 2. connect to database and ensure schema exists
         let mut db = DB::connect(DB_PATH.to_path_buf())?;
         db.init()?;
         self.db = Some(Arc::new(Mutex::new(db)));

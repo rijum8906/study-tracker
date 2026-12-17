@@ -9,10 +9,7 @@ impl Service {
             server.stop().await;
         }
 
-        // 2. stop dbus
-        self.dbus_service.stop().await?;
-
-        // 3. disconnect database
+        // 2. disconnect database
         if let Some(db) = self.db.take() {
             match Arc::try_unwrap(db) {
                 Ok(mutex) => {

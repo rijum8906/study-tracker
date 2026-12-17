@@ -7,10 +7,7 @@ use crate::{
 
 impl Service {
     pub async fn start(&mut self) -> Result<(), ServiceError> {
-        // 1. start dbus
-        self.dbus_service.start().await?;
-
-        // 2. start HTTP API on port 9000
+        // 1. start HTTP API on port 9000
         let db = self
             .db
             .as_ref()
