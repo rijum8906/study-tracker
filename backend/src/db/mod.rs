@@ -46,6 +46,10 @@ impl DB {
 }
 
 impl DB {
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
     pub fn init(&mut self) -> Result<()> {
         let sql = include_str!("./initial_schema.sql");
 

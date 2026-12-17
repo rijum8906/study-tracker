@@ -1,7 +1,7 @@
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
 
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
   id         INTEGER PRIMARY KEY,
   name       TEXT NOT NULL,
   subject    TEXT NOT NULL,
@@ -15,10 +15,10 @@ CREATE TABLE sessions (
 
 -- At most one session may be running at a time (paused ones are allowed
 -- to coexist, but see the note on "only one active session" below).
-CREATE UNIQUE INDEX one_running_session
+CREATE UNIQUE INDEX IF NOT EXISTS one_running_session
   ON sessions(status) WHERE status = 'running';
 
-CREATE TABLE session_segments (
+CREATE TABLE IF NOT EXISTS session_segments (
   id         INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   started_at TEXT NOT NULL,
@@ -26,8 +26,8 @@ CREATE TABLE session_segments (
 );
 
 -- At most one open segment per session.
-CREATE UNIQUE INDEX one_open_segment_per_session
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_segment_per_session
   ON session_segments(session_id) WHERE ended_at IS NULL;
 
-CREATE INDEX idx_segments_session ON session_segments(session_id);
-CREATE INDEX idx_sessions_status  ON sessions(status);
+CREATE INDEX IF NOT EXISTS idx_segments_session ON session_segments(session_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_status  ON sessions(status);

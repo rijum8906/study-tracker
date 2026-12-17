@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
     db::{DBError, Result},
-    domain::{Session, Status},
+    domain::{Segment, Session, Status},
 };
 
 // ---------- helpers ----------
@@ -183,6 +183,53 @@ pub fn find_by_subject_since(
          ORDER BY COALESCE(started_at, created_at) DESC LIMIT ?3"
     ))?;
     let rows = stmt.query_map(params![subject, now_rfc(since), limit], row_to_session)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// List sessions with optional status and time-range filters.
+/// `since` is inclusive, `before` is exclusive; both compare against
+/// `COALESCE(started_at, created_at)`.
+pub fn list(
+    conn: &Connection,
+    status: Option<Status>,
+    since: Option<DateTime<Utc>>,
+    before: Option<DateTime<Utc>>,
+    limit: u32,
+) -> Result<Vec<Session>> {
+    let limit = limit.clamp(1, 1000) as i64;
+    let status_s = status.map(|s| s.as_str().to_string());
+    let since_s = since.map(now_rfc);
+    let before_s = before.map(now_rfc);
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SELECT_COLS} FROM sessions
+         WHERE (?1 IS NULL OR status = ?1)
+           AND (?2 IS NULL OR COALESCE(started_at, created_at) >= ?2)
+           AND (?3 IS NULL OR COALESCE(started_at, created_at) < ?3)
+         ORDER BY COALESCE(started_at, created_at) DESC
+         LIMIT ?4"
+    ))?;
+    let rows = stmt.query_map(params![status_s, since_s, before_s, limit], row_to_session)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+// ---------- segments ----------
+
+fn row_to_segment(r: &rusqlite::Row) -> rusqlite::Result<Segment> {
+    Ok(Segment {
+        id: r.get(0)?,
+        session_id: r.get(1)?,
+        started_at: parse_dt(&r.get::<_, String>(2)?),
+        ended_at: r.get::<_, Option<String>>(3)?.map(|s| parse_dt(&s)),
+    })
+}
+
+/// All segments for a session, oldest first.
+pub fn segments_for_session(conn: &Connection, session_id: i64) -> Result<Vec<Segment>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, session_id, started_at, ended_at FROM session_segments
+         WHERE session_id = ?1 ORDER BY started_at ASC, id ASC",
+    )?;
+    let rows = stmt.query_map(params![session_id], row_to_segment)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 

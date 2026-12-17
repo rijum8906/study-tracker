@@ -47,3 +47,11 @@ pub struct Session {
     pub started_at: Option<DateTime<Utc>>,
     pub ended_at: Option<DateTime<Utc>>,
 }
+
+#[derive(Debug, Clone)]
+pub struct Segment {
+    pub id: i64,
+    pub session_id: i64,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+}

@@ -4,6 +4,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::service::{Service, ServiceError};
 
+mod api;
 mod db;
 mod dbus;
 mod domain;
@@ -42,7 +43,7 @@ enum AppError {
 async fn main() -> Result<(), AppError> {
     let mut service = Service::new();
     service.init().await?;
-    service.stat().await?;
+    service.start().await?;
 
     let mut sigint = signal(SignalKind::interrupt()).unwrap();
     let mut sigterm = signal(SignalKind::terminate()).unwrap();

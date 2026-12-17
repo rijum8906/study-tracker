@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
+
 use crate::{
     DB_PATH,
     db::DB,
@@ -6,21 +10,22 @@ use crate::{
 
 impl Service {
     pub async fn init(&mut self) -> Result<(), ServiceError> {
-        // 1. Initalize tracing
-        tracing_subscriber::fmt()
+        // 1. Initialize tracing
+        let _ = tracing_subscriber::fmt()
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-            .init();
-        tracing::info!("logger initalized");
+            .try_init();
+        tracing::info!("logger initialized");
 
-        // 2. initalize dbus
+        // 2. initialize dbus
         self.dbus_service.init().await?;
 
-        // 3. connect to database
-        self.db = Some(DB::connect(DB_PATH.to_path_buf())?);
+        // 3. connect to database and ensure schema exists
+        let mut db = DB::connect(DB_PATH.to_path_buf())?;
+        db.init()?;
+        self.db = Some(Arc::new(Mutex::new(db)));
         tracing::info!("Database connected successfully");
 
-        // TODO:
-        tracing::info!("Service initalized");
+        tracing::info!("Service initialized");
         Ok(())
     }
 }
