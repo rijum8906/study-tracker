@@ -1,200 +1,168 @@
 #!/usr/bin/env bash
-# Install or uninstall the StudyTrackerd systemd service.
-# The service runs one daemon that serves both the backend API and the built
-# React frontend on http://localhost:9000.
+# Install or uninstall the StudyTrackerd **user** systemd service.
+# Runs entirely as your user — no sudo anywhere.
 #
 # Usage:
-#   make install     # build as your user, then ask sudo only for the service
-#   make uninstall   # remove the service (asks for sudo)
-#   ./scripts/install.sh install   # same as make install, without sudo
+#   ./scripts/install.sh install
+#   ./scripts/install.sh uninstall
+#   ./scripts/install.sh status
+#   ./scripts/install.sh logs
 
 set -euo pipefail
 
 SERVICE_NAME="StudyTrackerd"
-SERVICE_USER="studytracker"
-SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
-BIN_PATH="/usr/local/bin/${SERVICE_NAME}"
-WEB_DIR="/usr/local/share/${SERVICE_NAME}/web"
-STATE_DIR="/var/lib/${SERVICE_USER}"
+BIN_DIR="${HOME}/.local/bin"
+BIN_PATH="${BIN_DIR}/${SERVICE_NAME}"
+WEB_DIR="${HOME}/.local/share/${SERVICE_NAME}/web"
+STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/${SERVICE_NAME}"
+UNIT_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+UNIT_FILE="${UNIT_DIR}/${SERVICE_NAME}.service"
 
-SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-    cat <<EOF
-Usage: ./scripts/install.sh [install|uninstall]
+  cat <<EOF
+Usage: ./scripts/install.sh [install|uninstall|status|logs]
 
-  install    Build the frontend and backend as your user, then install and
-             start the StudyTrackerd systemd service (asks for sudo).
-  uninstall  Stop and disable the service and remove installed files
-             (run with sudo). The database in ${STATE_DIR} is kept.
+  install    Build frontend + backend, install the user systemd unit,
+             enable and start it (systemctl --user). No sudo.
+  uninstall  Stop/disable the unit and remove installed files.
+             The database in ${STATE_DIR} is kept.
+  status     systemctl --user status ${SERVICE_NAME}
+  logs       journalctl --user -u ${SERVICE_NAME} -f
 EOF
 }
 
-require_root() {
-    if [[ "${EUID}" -ne 0 ]]; then
-        echo "Error: this step must run as root. Use: sudo $0 ${1:-uninstall}" >&2
-        exit 1
-    fi
-}
-
 require_command() {
-    if ! command -v "$1" >/dev/null 2>&1; then
-        echo "Error: '$1' is not installed." >&2
-        exit 1
-    fi
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "Error: '$1' is not installed." >&2
+    exit 1
+  fi
 }
 
-# Fix folders that may be owned by root from an earlier sudo build.
-fix_build_permissions() {
-    local needs_fix=()
-    local p
-    for p in "${REPO_ROOT}/web/node_modules" "${REPO_ROOT}/web/dist" "${REPO_ROOT}/backend/target"; do
-        if [[ -e "$p" ]] && [[ -n "$(find "$p" ! -user "$(id -un)" -print -quit 2>/dev/null)" ]]; then
-            needs_fix+=("$p")
-        fi
-    done
-
-    if (( ${#needs_fix[@]} > 0 )); then
-        echo "==> Fixing ownership of build folders"
-        sudo chown -R "$(id -u):$(id -g)" "${needs_fix[@]}"
-    fi
-}
-
+# Build runs as you; nothing to chown.
 build_app() {
-    if [[ "${EUID}" -eq 0 ]]; then
-        echo "Error: do not run the build as root. Run 'make install' without sudo." >&2
-        exit 1
+  require_command cargo
+  require_command npm
+
+  echo "==> Building frontend"
+  (
+    cd "${REPO_ROOT}/web"
+    if [[ -f package-lock.json ]]; then
+      npm ci --no-audit --no-fund
+    else
+      npm install --no-audit --no-fund
     fi
+    npm run build
+  )
 
-    require_command cargo
-    require_command npm
-    fix_build_permissions
-
-    echo "==> Building frontend"
-    (
-        cd "${REPO_ROOT}/web"
-        if [[ -f package-lock.json ]]; then
-            npm ci --no-audit --no-fund
-        else
-            npm install --no-audit --no-fund
-        fi
-        npm run build
-    )
-
-    echo "==> Building backend (release)"
-    (
-        cd "${REPO_ROOT}/backend"
-        cargo build --release --offline || cargo build --release
-    )
+  echo "==> Building backend (release)"
+  (
+    cd "${REPO_ROOT}/backend"
+    cargo build --release --offline || cargo build --release
+  )
 }
 
-install_service_root() {
-    require_root uninstall
-    require_command systemctl
+install_service_user() {
+  require_command systemctl
 
-    if [[ ! -x "${REPO_ROOT}/backend/target/release/study-tracker" ]]; then
-        echo "Error: backend binary not found. Run 'make install' without sudo first." >&2
-        exit 1
-    fi
+  if [[ ! -x "${REPO_ROOT}/backend/target/release/study-tracker" ]]; then
+    echo "Error: backend binary not found. Run './scripts/install.sh install' first." >&2
+    exit 1
+  fi
+  if [[ ! -f "${REPO_ROOT}/web/dist/index.html" ]]; then
+    echo "Error: frontend build not found. Run './scripts/install.sh install' first." >&2
+    exit 1
+  fi
 
-    if [[ ! -f "${REPO_ROOT}/web/dist/index.html" ]]; then
-        echo "Error: frontend build not found. Run 'make install' without sudo first." >&2
-        exit 1
-    fi
+  echo "==> Installing binary to ${BIN_PATH}"
+  install -Dm755 "${REPO_ROOT}/backend/target/release/study-tracker" "${BIN_PATH}"
 
-    echo "==> Installing binary and frontend files"
-    install -Dm755 "${REPO_ROOT}/backend/target/release/study-tracker" "${BIN_PATH}"
+  echo "==> Installing frontend to ${WEB_DIR}"
+  rm -rf "${WEB_DIR}"
+  install -d "${WEB_DIR}"
+  cp -r "${REPO_ROOT}/web/dist/." "${WEB_DIR}/"
 
-    rm -rf "${WEB_DIR}"
-    install -d "${WEB_DIR}"
-    cp -r "${REPO_ROOT}/web/dist/." "${WEB_DIR}/"
+  echo "==> Creating state dir ${STATE_DIR}"
+  install -d "${STATE_DIR}"
 
-    echo "==> Creating service user"
-    if ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
-        NOLOGIN="$(command -v nologin || echo /usr/sbin/nologin)"
-        useradd --system --home-dir "${STATE_DIR}" --create-home --shell "${NOLOGIN}" "${SERVICE_USER}"
-    fi
-
-    install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" "${STATE_DIR}"
-    chown -R "${SERVICE_USER}:${SERVICE_USER}" "${STATE_DIR}"
-
-    echo "==> Writing ${SERVICE_FILE}"
-    cat > "${SERVICE_FILE}" <<EOF
+  echo "==> Writing user unit ${UNIT_FILE}"
+  mkdir -p "${UNIT_DIR}"
+  cat >"${UNIT_FILE}" <<EOF
 [Unit]
 Description=Study Tracker daemon (backend API and web frontend)
-After=network-online.target
-Wants=network-online.target
+After=graphical-session.target
 
 [Service]
 Type=simple
-User=${SERVICE_USER}
-Group=${SERVICE_USER}
 WorkingDirectory=${STATE_DIR}
-Environment=XDG_DATA_HOME=${STATE_DIR}
+Environment=XDG_STATE_HOME=${XDG_STATE_HOME:-${HOME}/.local/state}
 Environment=STUDY_TRACKER_WEB_DIR=${WEB_DIR}
 Environment=RUST_LOG=info
 ExecStart=${BIN_PATH}
 Restart=on-failure
 RestartSec=2
-StateDirectory=${SERVICE_USER}
-NoNewPrivileges=true
+# KillSignal=SIGTERM is the default; the app checkpoints WAL on SIGTERM.
+TimeoutStopSec=10
 PrivateTmp=true
-ProtectHome=true
-ProtectSystem=full
+NoNewPrivileges=true
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 EOF
 
-    echo "==> Enabling and starting ${SERVICE_NAME}"
-    systemctl daemon-reload
-    systemctl enable --now "${SERVICE_NAME}"
+  echo "==> Enabling and starting ${SERVICE_NAME} (user)"
+  systemctl --user daemon-reload
+  systemctl --user enable --now "${SERVICE_NAME}"
 
-    echo
-    systemctl --no-pager --full status "${SERVICE_NAME}" || true
-    echo
-    echo "StudyTrackerd is installed and running."
-    echo "Open: http://localhost:9000"
-    echo "Data: ${STATE_DIR}/rde/study-tracker/study-tracker.db"
-    echo "Logs: journalctl -u ${SERVICE_NAME} -f"
+  echo
+  systemctl --user --no-pager --full status "${SERVICE_NAME}" || true
+  echo
+  echo "StudyTrackerd is installed and running (user service)."
+  echo "Open:  http://localhost:9000"
+  echo "Data:  ${STATE_DIR}/rde/study-tracker/study-tracker.db"
+  echo "Logs:  journalctl --user -u ${SERVICE_NAME} -f"
+  echo
+  echo "To start at boot / survive logout, run once:"
+  echo "  loginctl enable-linger \"$USER\""
 }
 
 uninstall_service() {
-    require_root uninstall
-    require_command systemctl
+  require_command systemctl
 
-    echo "==> Stopping and disabling ${SERVICE_NAME}"
-    systemctl disable --now "${SERVICE_NAME}" 2>/dev/null || true
+  echo "==> Stopping and disabling ${SERVICE_NAME} (user)"
+  systemctl --user disable --now "${SERVICE_NAME}" 2>/dev/null || true
 
-    rm -f "${SERVICE_FILE}"
-    systemctl daemon-reload
+  rm -f "${UNIT_FILE}"
+  systemctl --user daemon-reload
 
-    rm -f "${BIN_PATH}"
-    rm -rf "$(dirname "${WEB_DIR}")"
+  rm -f "${BIN_PATH}"
+  rm -rf "${HOME}/.local/share/${SERVICE_NAME}"
 
-    echo "Removed service and installed files."
-    echo "Kept database and data in ${STATE_DIR}."
-    echo "To remove them too: sudo rm -rf ${STATE_DIR} && sudo userdel ${SERVICE_USER}"
+  echo "Removed user unit and installed files."
+  echo "Kept database and data in ${STATE_DIR}."
+  echo "To remove them too: rm -rf '${STATE_DIR}'"
 }
 
 case "${1:-install}" in
-    install)
-        build_app
-        echo "==> Installing systemd service (sudo)"
-        sudo "${SCRIPT_PATH}" __install_service
-        ;;
-    __install_service)
-        install_service_root
-        ;;
-    uninstall)
-        uninstall_service
-        ;;
-    -h|--help|help)
-        usage
-        ;;
-    *)
-        usage >&2
-        exit 1
-        ;;
+install)
+  build_app
+  install_service_user
+  ;;
+uninstall)
+  uninstall_service
+  ;;
+status)
+  systemctl --user --no-pager --full status "${SERVICE_NAME}"
+  ;;
+logs)
+  journalctl --user -u "${SERVICE_NAME}" -f
+  ;;
+-h | --help | help)
+  usage
+  ;;
+*)
+  usage >&2
+  exit 1
+  ;;
 esac

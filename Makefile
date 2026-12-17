@@ -1,6 +1,6 @@
 SERVICE := StudyTrackerd
-SYSTEMCTL ?= sudo systemctl
-JOURNALCTL ?= sudo journalctl
+SYSTEMCTL ?= systemctl
+JOURNALCTL ?= journalctl
 
 .PHONY: help install uninstall build frontend backend start stop restart status enable disable logs
 
