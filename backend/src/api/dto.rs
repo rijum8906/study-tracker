@@ -1,13 +1,31 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{Segment, Session};
+use crate::domain::{Segment, Session, Subject};
 
 // ---------- response DTOs ----------
 
 #[derive(Debug, Clone, Serialize)]
+pub(super) struct SubjectDto {
+    pub(super) id: i64,
+    pub(super) name: String,
+    pub(super) created_at: DateTime<Utc>,
+}
+
+impl From<Subject> for SubjectDto {
+    fn from(s: Subject) -> Self {
+        Self {
+            id: s.id,
+            name: s.name,
+            created_at: s.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub(super) struct SessionDto {
     pub(super) id: i64,
+    pub(super) subject_id: i64,
     pub(super) name: String,
     pub(super) subject: String,
     pub(super) topic: Option<String>,
@@ -21,6 +39,7 @@ impl From<Session> for SessionDto {
     fn from(s: Session) -> Self {
         Self {
             id: s.id,
+            subject_id: s.subject_id,
             name: s.name,
             subject: s.subject,
             topic: s.topic,
@@ -38,6 +57,7 @@ pub(super) struct SegmentDto {
     pub(super) session_id: i64,
     pub(super) started_at: DateTime<Utc>,
     pub(super) ended_at: Option<DateTime<Utc>>,
+    pub(super) duration_seconds: Option<i64>,
 }
 
 impl From<Segment> for SegmentDto {
@@ -47,6 +67,7 @@ impl From<Segment> for SegmentDto {
             session_id: s.session_id,
             started_at: s.started_at,
             ended_at: s.ended_at,
+            duration_seconds: s.duration_seconds,
         }
     }
 }
@@ -72,6 +93,11 @@ pub(super) struct SubjectStat {
 }
 
 // ---------- request / query types ----------
+
+#[derive(Debug, Deserialize)]
+pub(super) struct CreateSubjectRequest {
+    pub(super) name: String,
+}
 
 #[derive(Debug, Deserialize)]
 pub(super) struct CreateSessionRequest {

@@ -6,7 +6,7 @@ use axum::{
 };
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 
-use crate::db::repositories::stats as stats_repo;
+use crate::db::repositories::session_segment as segment_repo;
 
 use super::{
     dto::{DailyStat, DaysQuery, SubjectStat},
@@ -33,7 +33,7 @@ pub(super) async fn daily_stats(
 
     let slices = {
         let db = state.db.lock().await;
-        stats_repo::focus_slices_since(db.conn(), window_start, now)?
+        segment_repo::focus_slices_since(db.conn(), window_start, now)?
     };
 
     let mut totals: BTreeMap<NaiveDate, i64> = (0..days)
@@ -79,7 +79,7 @@ pub(super) async fn subject_stats(
 
     let slices = {
         let db = state.db.lock().await;
-        stats_repo::focus_slices_since(db.conn(), window_start, now)?
+        segment_repo::focus_slices_since(db.conn(), window_start, now)?
     };
 
     let mut totals: BTreeMap<String, i64> = BTreeMap::new();

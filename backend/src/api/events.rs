@@ -34,6 +34,15 @@ impl StateEvent {
             session: None,
         }
     }
+
+    /// Event sent when a subject changes (rename or delete).
+    pub(super) fn subject(event: &str, id: i64) -> Self {
+        Self {
+            event: event.to_string(),
+            id: Some(id),
+            session: None,
+        }
+    }
 }
 
 /// Stream session change events to the client.

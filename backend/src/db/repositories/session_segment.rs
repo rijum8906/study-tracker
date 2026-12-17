@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 
 use crate::{
-    db::{DBError, Result},
+    db::Result,
     domain::Segment,
 };
 
@@ -22,35 +22,19 @@ fn row_to_segment(r: &rusqlite::Row) -> rusqlite::Result<Segment> {
     })
 }
 
-const SELECT_COLS: &str =
-    "id, session_id, started_at, ended_at, duration_seconds";
-
-pub fn find_by_id(conn: &Connection, id: i64) -> Result<Option<Segment>> {
-    Ok(conn
-        .query_row(
-            &format!("SELECT {SELECT_COLS} FROM session_segments WHERE id = ?1"),
-            params![id],
-            row_to_segment,
-        )
-        .optional()?)
-}
-
 /// All segments for a session, oldest first.
 pub fn list_for_session(conn: &Connection, session_id: i64) -> Result<Vec<Segment>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {SELECT_COLS} FROM session_segments
-         WHERE session_id = ?1 ORDER BY started_at ASC, id ASC"
-    ))?;
+    let mut stmt = conn.prepare(
+        "SELECT id, session_id, started_at, ended_at, duration_seconds
+         FROM session_segments
+         WHERE session_id = ?1 ORDER BY started_at ASC, id ASC",
+    )?;
     let rows = stmt.query_map(params![session_id], row_to_segment)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// Open a new segment (ended_at NULL) for a session. Returns the segment id.
-pub fn open(
-    conn: &Connection,
-    session_id: i64,
-    started_at: DateTime<Utc>,
-) -> Result<i64> {
+pub fn open(conn: &Connection, session_id: i64, started_at: DateTime<Utc>) -> Result<i64> {
     conn.execute(
         "INSERT INTO session_segments (session_id, started_at) VALUES (?1, ?2)",
         params![session_id, started_at.to_rfc3339()],
@@ -124,13 +108,4 @@ pub fn focus_slices_since(
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-/// Delete one segment by id.
-pub fn delete(conn: &Connection, id: i64) -> Result<()> {
-    let n = conn.execute("DELETE FROM session_segments WHERE id = ?1", params![id])?;
-    if n == 0 {
-        return Err(DBError::NotFound(id));
-    }
-    Ok(())
 }

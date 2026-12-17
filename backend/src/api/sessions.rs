@@ -8,7 +8,9 @@ use rusqlite::Connection;
 
 use crate::{
     db::{
-        repositories::session as session_repo,
+        repositories::{
+            session as session_repo, session_segment as segment_repo, subject as subject_repo,
+        },
         DBError,
     },
     domain::Status,
@@ -61,10 +63,11 @@ pub(super) async fn create_session(
     let now = Utc::now();
     let session = {
         let db = state.db.lock().await;
+        let subject_id = subject_repo::get_or_create(db.conn(), &req.subject, now)?;
         let id = session_repo::insert(
             db.conn(),
             &req.name,
-            &req.subject,
+            subject_id,
             req.topic.as_deref(),
             now,
         )?;
@@ -105,8 +108,8 @@ pub(super) async fn get_session(
     let (session, focused_seconds, segments) = {
         let db = state.db.lock().await;
         let session = session_repo::find_by_id(db.conn(), id)?.ok_or(DBError::NotFound(id))?;
-        let focused_seconds = session_repo::focused_seconds(db.conn(), id, now)?;
-        let segments = session_repo::segments_for_session(db.conn(), id)?;
+        let focused_seconds = segment_repo::focused_seconds(db.conn(), id, now)?;
+        let segments = segment_repo::list_for_session(db.conn(), id)?;
         (session, focused_seconds, segments)
     };
     Ok(Json(SessionDetail {

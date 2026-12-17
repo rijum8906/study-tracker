@@ -36,11 +36,21 @@ impl fmt::Display for Status {
     }
 }
 
+/// Row of the `subjects` table.
+#[derive(Debug, Clone)]
+pub struct Subject {
+    pub id: i64,
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Row of the `sessions` table plus the joined subject name.
 #[derive(Debug, Clone)]
 pub struct Session {
     pub id: i64,
-    pub name: String,
+    pub subject_id: i64,
     pub subject: String,
+    pub name: String,
     pub topic: Option<String>,
     pub status: Status,
     pub created_at: DateTime<Utc>,
@@ -48,10 +58,12 @@ pub struct Session {
     pub ended_at: Option<DateTime<Utc>>,
 }
 
+/// Row of the `session_segments` table.
 #[derive(Debug, Clone)]
 pub struct Segment {
     pub id: i64,
     pub session_id: i64,
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
+    pub duration_seconds: Option<i64>,
 }

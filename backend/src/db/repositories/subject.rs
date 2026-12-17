@@ -20,8 +20,6 @@ fn row_to_subject(r: &rusqlite::Row) -> rusqlite::Result<Subject> {
     })
 }
 
-const SELECT_COLS: &str = "id, name, created_at";
-
 /// Return the subject id for `name`, creating it if it does not exist.
 /// Names are compared case-insensitively (COLLATE NOCASE).
 pub fn get_or_create(
@@ -46,38 +44,83 @@ pub fn get_or_create(
     Ok(id)
 }
 
+/// Create a subject and return its row. If the name already exists
+/// (case-insensitive), the existing subject is returned.
+pub fn create(
+    conn: &Connection,
+    name: impl AsRef<str>,
+    now: DateTime<Utc>,
+) -> Result<Subject> {
+    let id = get_or_create(conn, name, now)?;
+    Ok(conn.query_row(
+        "SELECT id, name, created_at FROM subjects WHERE id = ?1",
+        params![id],
+        row_to_subject,
+    )?)
+}
+
+pub fn list(conn: &Connection) -> Result<Vec<Subject>> {
+    let mut stmt =
+        conn.prepare("SELECT id, name, created_at FROM subjects ORDER BY name COLLATE NOCASE ASC")?;
+    let rows = stmt.query_map([], row_to_subject)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 pub fn find_by_id(conn: &Connection, id: i64) -> Result<Option<Subject>> {
     Ok(conn
         .query_row(
-            &format!("SELECT {SELECT_COLS} FROM subjects WHERE id = ?1"),
+            "SELECT id, name, created_at FROM subjects WHERE id = ?1",
             params![id],
             row_to_subject,
         )
         .optional()?)
 }
 
-pub fn find_by_name(conn: &Connection, name: &str) -> Result<Option<Subject>> {
-    Ok(conn
-        .query_row(
-            &format!("SELECT {SELECT_COLS} FROM subjects WHERE name = ?1"),
-            params![name.trim()],
-            row_to_subject,
-        )
-        .optional()?)
-}
-
-pub fn list(conn: &Connection) -> Result<Vec<Subject>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {SELECT_COLS} FROM subjects ORDER BY name COLLATE NOCASE ASC"
-    ))?;
-    let rows = stmt.query_map([], row_to_subject)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-pub fn delete(conn: &Connection, id: i64) -> Result<()> {
-    let n = conn.execute("DELETE FROM subjects WHERE id = ?1", params![id])?;
-    if n == 0 {
-        return Err(DBError::NotFound(id));
+/// Rename a subject. Returns `None` if the subject does not exist.
+/// Fails with `Conflict` if the trimmed name is empty or another subject
+/// already uses that name (case-insensitive).
+pub fn rename(conn: &Connection, id: i64, name: impl AsRef<str>) -> Result<Option<Subject>> {
+    let name = name.as_ref().trim();
+    if name.is_empty() {
+        return Err(DBError::Conflict("subject name is empty".into()));
     }
-    Ok(())
+    if find_by_id(conn, id)?.is_none() {
+        return Ok(None);
+    }
+    let taken: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM subjects WHERE name = ?1 AND id != ?2)",
+        params![name, id],
+        |r| r.get(0),
+    )?;
+    if taken {
+        return Err(DBError::Conflict(
+            "another subject already has this name".into(),
+        ));
+    }
+    conn.execute(
+        "UPDATE subjects SET name = ?1 WHERE id = ?2",
+        params![name, id],
+    )?;
+    find_by_id(conn, id)
+}
+
+/// Delete a subject that no session uses. Returns `false` if it does not exist.
+/// Fails with `Conflict` when sessions still point to the subject.
+pub fn delete(conn: &Connection, id: i64) -> Result<bool> {
+    if find_by_id(conn, id)?.is_none() {
+        return Ok(false);
+    }
+    let sessions: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sessions WHERE subject_id = ?1",
+        params![id],
+        |r| r.get(0),
+    )?;
+    if sessions > 0 {
+        let noun = if sessions == 1 { "session" } else { "sessions" };
+        return Err(DBError::Conflict(format!(
+            "this subject has {sessions} {noun}; delete them first"
+        )));
+    }
+    conn.execute("DELETE FROM subjects WHERE id = ?1", params![id])?;
+    Ok(true)
 }

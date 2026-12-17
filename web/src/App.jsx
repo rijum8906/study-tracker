@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, loadDashboard, SESSION_EVENTS } from "./api.js";
+import {
+  api,
+  createSubject,
+  deleteSubject,
+  loadDashboard,
+  SESSION_EVENTS,
+  updateSubject,
+} from "./api.js";
 import CurrentSession from "./components/CurrentSession.jsx";
 import DailyChart from "./components/DailyChart.jsx";
 import NewSessionDialog from "./components/NewSessionDialog.jsx";
 import SessionsTable from "./components/SessionsTable.jsx";
 import StatsCards from "./components/StatsCards.jsx";
 import SubjectChart from "./components/SubjectChart.jsx";
+import SubjectsPage from "./components/SubjectsPage.jsx";
 
 const EMPTY_DATA = {
   sessions: [],
@@ -13,10 +21,25 @@ const EMPTY_DATA = {
   currentDetail: null,
   daily: [],
   subjects: [],
+  subjectOptions: [],
   details: new Map(),
 };
 
+const PAGES = [
+  { path: "/", label: "Dashboard" },
+  { path: "/sessions", label: "Sessions" },
+  { path: "/subjects", label: "Subjects" },
+];
+
+const VALID_PATHS = new Set(PAGES.map((p) => p.path));
+
+function normalizePath(pathname) {
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  return VALID_PATHS.has(clean) ? clean : "/";
+}
+
 export default function App() {
+  const [page, setPage] = useState(() => normalizePath(window.location.pathname));
   const [data, setData] = useState(EMPTY_DATA);
   const [filter, setFilter] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -48,6 +71,21 @@ export default function App() {
     clearTimeout(refreshTimer.current);
     refreshTimer.current = setTimeout(refresh, 160);
   }, [refresh]);
+
+  const navigate = useCallback((path) => {
+    const target = normalizePath(path);
+    if (window.location.pathname !== target) {
+      window.history.pushState({}, "", target);
+    }
+    setPage(target);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setPage(normalizePath(window.location.pathname));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -129,6 +167,39 @@ export default function App() {
     }
   }
 
+  async function handleCreateSubject(name) {
+    try {
+      await createSubject(name);
+      showToast("Subject added");
+      await refresh();
+    } catch (err) {
+      showToast(err.message, true);
+      throw err;
+    }
+  }
+
+  async function handleUpdateSubject(id, name) {
+    try {
+      await updateSubject(id, name);
+      showToast("Subject updated");
+      await refresh();
+    } catch (err) {
+      showToast(err.message, true);
+      throw err;
+    }
+  }
+
+  async function handleDeleteSubject(id) {
+    try {
+      await deleteSubject(id);
+      showToast("Subject deleted");
+      await refresh();
+    } catch (err) {
+      showToast(err.message, true);
+      throw err;
+    }
+  }
+
   let focusedSeconds = 0;
   if (data.current) {
     focusedSeconds = data.currentDetail ? data.currentDetail.focused_seconds || 0 : 0;
@@ -160,37 +231,74 @@ export default function App() {
               <p className="subtitle">Focus, track, and understand your study time.</p>
             </div>
           </div>
+
+          <nav className="nav" aria-label="Pages">
+            {PAGES.map((p) => (
+              <a
+                key={p.path}
+                href={p.path}
+                className={page === p.path ? "active" : ""}
+                aria-current={page === p.path ? "page" : undefined}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  navigate(p.path);
+                }}
+              >
+                {p.label}
+              </a>
+            ))}
+          </nav>
+
           <div className={`live-pill${live ? "" : " offline"}`}>
             <span className="live-dot" />
             <span>{live ? "Live" : "Reconnecting"}</span>
           </div>
         </header>
 
-        <CurrentSession
-          session={data.current}
-          focusedSeconds={focusedSeconds}
-          onAction={handleAction}
-        />
+        {page === "/" && (
+          <>
+            <CurrentSession
+              session={data.current}
+              focusedSeconds={focusedSeconds}
+              onAction={handleAction}
+            />
 
-        <StatsCards daily={data.daily} sessions={data.sessions} />
+            <StatsCards daily={data.daily} sessions={data.sessions} />
 
-        <section className="charts-grid" aria-label="Charts">
-          <DailyChart data={data.daily} />
-          <SubjectChart data={data.subjects} />
-        </section>
+            <section className="charts-grid" aria-label="Charts">
+              <DailyChart data={data.daily} />
+              <SubjectChart data={data.subjects} />
+            </section>
+          </>
+        )}
 
-        <SessionsTable
-          sessions={data.sessions}
-          details={data.details}
-          filter={filter}
-          onFilterChange={setFilter}
-          onAction={handleAction}
-          onNewSession={() => setDialogOpen(true)}
-        />
+        {page === "/sessions" && (
+          <SessionsTable
+            sessions={data.sessions}
+            details={data.details}
+            filter={filter}
+            onFilterChange={setFilter}
+            onAction={handleAction}
+            onNewSession={() => setDialogOpen(true)}
+          />
+        )}
+
+        {page === "/subjects" && (
+          <SubjectsPage
+            subjects={data.subjectOptions}
+            sessions={data.sessions}
+            subjectStats={data.subjects}
+            onCreate={handleCreateSubject}
+            onUpdate={handleUpdateSubject}
+            onDelete={handleDeleteSubject}
+          />
+        )}
       </main>
 
       <NewSessionDialog
         open={dialogOpen}
+        subjects={data.subjectOptions}
         onClose={() => setDialogOpen(false)}
         onCreate={handleCreate}
       />

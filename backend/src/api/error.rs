@@ -35,7 +35,6 @@ impl ApiError {
         Self::NotFound(message.into())
     }
 
-    #[allow(dead_code)]
     pub(super) fn conflict(message: impl Into<String>) -> Self {
         Self::Conflict(message.into())
     }

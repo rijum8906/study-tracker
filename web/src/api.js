@@ -35,12 +35,14 @@ async function fetchCurrent() {
 }
 
 export async function loadDashboard() {
-  const [sessions, current, daily, subjects] = await Promise.all([
+  const [sessions, current, daily, subjects, rawSubjects] = await Promise.all([
     api("/api/sessions?limit=100"),
     fetchCurrent(),
     api("/api/stats/daily?days=30"),
     api("/api/stats/subjects?days=30"),
+    api("/api/subjects").catch(() => []),
   ]);
+  const subjectOptions = Array.isArray(rawSubjects) ? rawSubjects : [];
 
   const detailPairs = await Promise.all(
     sessions.map((s) =>
@@ -59,7 +61,25 @@ export async function loadDashboard() {
     }
   }
 
-  return { sessions, current, currentDetail, daily, subjects, details };
+  return { sessions, current, currentDetail, daily, subjects, subjectOptions, details };
+}
+
+export async function createSubject(name) {
+  return api("/api/subjects", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function updateSubject(id, name) {
+  return api(`/api/subjects/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function deleteSubject(id) {
+  return api(`/api/subjects/${id}`, { method: "DELETE" });
 }
 
 export const SESSION_EVENTS = [
@@ -69,4 +89,6 @@ export const SESSION_EVENTS = [
   "session_resumed",
   "session_ended",
   "session_deleted",
+  "subject_updated",
+  "subject_deleted",
 ];

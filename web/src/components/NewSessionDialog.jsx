@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export default function NewSessionDialog({ open, onClose, onCreate }) {
+export default function NewSessionDialog({ open, subjects = [], onClose, onCreate }) {
   const dialogRef = useRef(null);
   const nameRef = useRef(null);
   const [name, setName] = useState("");
@@ -100,7 +100,13 @@ export default function NewSessionDialog({ open, onClose, onCreate }) {
             autoComplete="off"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
+            list="subject-options"
           />
+          <datalist id="subject-options">
+            {subjects.map((s) => (
+              <option key={s.id} value={s.name} />
+            ))}
+          </datalist>
         </div>
 
         <div className="field">
