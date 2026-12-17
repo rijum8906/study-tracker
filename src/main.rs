@@ -2,6 +2,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::service::{Service, ServiceError};
 
+mod db;
 mod dbus;
 mod domain;
 mod service;

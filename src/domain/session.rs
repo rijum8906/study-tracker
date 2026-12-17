@@ -1,60 +1,41 @@
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 
-use crate::domain::SessionError;
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Session {
-    pub id: i64,
-    pub subject: String,
-    pub topic: Option<String>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub ended_at: Option<DateTime<Utc>>,
-    pub duration: u64,
-    pub is_running: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Created,
+    Running,
+    Paused,
+    Ended,
 }
 
-impl Session {
-    pub fn new(id: i64, subject: String, topic: Option<String>) -> Self {
-        Self {
-            id,
-            subject,
-            topic,
-            started_at: None,
-            ended_at: None,
-            duration: 0,
-            is_running: false,
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Created => "created",
+            Status::Running => "running",
+            Status::Paused => "paused",
+            Status::Ended => "ended",
         }
     }
-
-    pub fn toggle_resume(&mut self) -> Result<(), SessionError> {
-        if let Some(end_time) = self.ended_at
-            && end_time < Utc::now()
-        {
-            return Err(SessionError::Wrong("Session has already ended".to_string()));
-        }
-        self.is_running = !self.is_running;
-
-        Ok(())
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "created" => Status::Created,
+            "running" => Status::Running,
+            "paused" => Status::Paused,
+            "ended" => Status::Ended,
+            _ => return None,
+        })
     }
+}
 
-    pub fn start(&mut self) -> Result<(), SessionError> {
-        if let Some(end_time) = self.started_at
-            && end_time > Utc::now()
-        {
-            self.started_at = Some(Utc::now());
-        }
-
-        Ok(())
-    }
-
-    pub fn end(&mut self) -> Result<(), SessionError> {
-        if let Some(end_time) = self.ended_at
-            && end_time > Utc::now()
-        {
-            self.ended_at = Some(Utc::now());
-        }
-
-        Ok(())
-    }
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub id: i64,
+    pub name: String,
+    pub subject: String,
+    pub topic: Option<String>,
+    pub status: Status,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub ended_at: Option<DateTime<Utc>>,
 }
